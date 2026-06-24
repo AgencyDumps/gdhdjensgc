@@ -1,0 +1,118 @@
+console.clear();
+console.log("%c[DEBUG] Discord User Spoof v5 - Clean Start", "color: cyan; font-weight: bold; font-size: 14px");
+
+// Clear previous variables if they exist
+if (typeof window._mods !== "undefined") delete window._mods;
+if (typeof window.findByProps !== "undefined") delete window.findByProps;
+
+// Capture modules
+let _mods = null;
+
+const captureModules = () => {
+    try {
+        webpackChunkdiscord_app.push([[Symbol()], {}, (req) => {
+            _mods = req.c;
+        }]);
+        webpackChunkdiscord_app.pop();
+        
+        if (_mods && Object.keys(_mods).length > 1500) {
+            console.log(`%c[DEBUG] Modules captured! (${Object.keys(_mods).length} modules)`, "color: lime");
+            return true;
+        }
+    } catch (e) {
+        console.warn("[DEBUG] Capture attempt failed, retrying...");
+    }
+    return false;
+};
+
+// Multiple capture attempts
+let captured = false;
+for (let i = 0; i < 20; i++) {
+    if (captureModules()) {
+        captured = true;
+        break;
+    }
+    await new Promise(r => setTimeout(r, 300));
+}
+
+if (!captured) {
+    console.error("[ERROR] Failed to capture modules. Reload Discord (Ctrl+R) and try again immediately after it loads.");
+    throw new Error("Module capture failed");
+}
+
+// findByProps helper
+window.findByProps = (...props) => {
+    console.log(`[DEBUG] Searching for: ${props.join(", ")}`);
+    for (let m of Object.values(_mods)) {
+        try {
+            if (!m?.exports) continue;
+
+            if (props.every(p => m.exports?.[p] !== undefined)) {
+                console.log(`[DEBUG] ✓ Direct match: ${props}`);
+                return m.exports;
+            }
+
+            if (m.exports?.default && props.every(p => m.exports.default?.[p] !== undefined)) {
+                console.log(`[DEBUG] ✓ Default export match: ${props}`);
+                return m.exports.default;
+            }
+
+            for (let k in m.exports) {
+                const exp = m.exports[k];
+                if (exp && props.every(p => exp?.[p] !== undefined)) {
+                    console.log(`[DEBUG] ✓ Nested match in ${k}: ${props}`);
+                    return exp;
+                }
+            }
+        } catch (e) {}
+    }
+    console.warn(`[WARN] Not found: ${props.join(", ")}`);
+    return null;
+};
+
+// Find Dispatcher
+const Dispatcher = window.findByProps("dispatch", "subscribe") ||
+                   window.findByProps("dirtyDispatch") ||
+                   window.findByProps("_dispatch") ||
+                   window.findByProps("dispatch", "actionHandlers");
+
+if (!Dispatcher) {
+    console.error("[ERROR] Could not find Dispatcher. Try reloading and running again.");
+} else {
+    console.log("%c[DEBUG] Dispatcher found!", "color: lime; font-weight: bold");
+
+    // Add interceptor
+    if (typeof Dispatcher.addInterceptor === "function") {
+        Dispatcher.addInterceptor((e) => {
+            if (e.type === "CURRENT_USER_UPDATE" || e.type === "CONNECTION_OPEN") {
+                console.log(`[DEBUG] Intercepted ${e.type}`);
+
+                const UserStore = window.findByProps("getUser", "getCurrentUser") || 
+                                 window.findByProps("getUserStoreVersion");
+
+                if (UserStore) {
+                    const baseUser = UserStore.getUser?.("806443619351003166") || UserStore.getCurrentUser?.();
+                    if (baseUser) {
+                        e.user = Object.assign({}, baseUser, {
+                            email: "sex@gmail.com",
+                            phone: "123456789",
+                            verified: true,
+                            email_verified: true,
+                            phone_verified: true
+                        });
+                        console.log("%c[SUCCESS] User spoofed with verified flags!", "color: lime; font-weight: bold");
+                    }
+                }
+            }
+        });
+        console.log("[DEBUG] Interceptor added successfully");
+    } else {
+        console.warn("[WARN] addInterceptor not found on Dispatcher");
+    }
+
+    // Trigger update
+    setTimeout(() => {
+        Dispatcher.dispatch({ type: "CURRENT_USER_UPDATE" });
+        console.log("[DEBUG] CURRENT_USER_UPDATE dispatched");
+    }, 1000);
+}
